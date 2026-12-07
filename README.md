@@ -161,6 +161,4 @@ The upload runs a LangGraph graph with one state schema (`OrderState`, in `app/s
   that reports field accuracy, review rate and latency.
 - Postgres for more than one server.
 
-## AI usage
 
-See `AI_USAGE.md`. Exported agent sessions are in `sessions/`.
