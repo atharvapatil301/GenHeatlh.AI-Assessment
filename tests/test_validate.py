@@ -122,3 +122,10 @@ def test_reasons_never_repeat_the_value():
                           patient_dob="02/30/1971", provider_name="Kip", provider_npi="99887766")
     for failure in verify(bad, PAGES, TODAY)[1]:
         assert not any(v in failure.reason for v in ["Zelda9", "Qx", "02/30/1971", "Kip", "99887766"])
+
+
+def test_a_value_in_the_text_that_breaks_a_rule_is_a_rule_failure():
+    pages = {1: "NPI: 1234567890  DOB: 03/14/1962"}
+    _, failures = verify(GOOD.model_copy(update={"provider_npi": "1234567890"}), pages, TODAY)
+    kinds = {f.field: f.kind for f in failures}
+    assert kinds["provider_npi"] == "rule" and kinds["patient_first_name"] == "reread"

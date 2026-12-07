@@ -34,9 +34,9 @@ curl -s -X POST localhost:8000/orders/upload -H "Authorization: Bearer $TOKEN" \
 curl -s localhost:8000/orders -H "Authorization: Bearer $TOKEN"
 ```
 
-An upload of a 4-page scanned fax takes 1–2 minutes when every field passes (OCR is about 10 s a
-page). When a field is sent back to the agent it takes longer: the sample fax, whose NPI and
-date of birth fail their checks as printed, took 4–6 minutes in testing.
+An upload of a 4-page scanned fax takes 1–2 minutes (OCR is about 10 s a page). The sample fax
+took 1 min 19 s in testing, including the sharper re-read of the page whose NPI and date of birth
+fail their checks as printed.
 
 **Fully local, no key:** run `ollama pull qwen3.5:latest` and set `BACKEND=local` in `.env`. The
 agent then runs on Ollama too and nothing leaves the machine, but the same upload takes several
@@ -78,16 +78,26 @@ The upload runs a LangGraph graph with one state schema (`OrderState`, in `app/s
    and passes its Luhn check digit (with the `80840` prefix); date of birth is a full date, not in
    the future, age at most 120; names look like names, not form labels; and every value appears
    in the text that was actually read, which catches made-up values.
-3. **Route** (`after_verifier`). If a field failed, the agent gets the field and the reason and
-   re-extracts only that field. If the re-read gives the same value, it is *confirmed*: the
-   document says that, so it goes to review instead of being retried. The loop stops after
-   `MAX_HANDOFFS = 3` round trips.
+3. **Route** (`after_verifier`). Each failure says who can fix it:
+   - *Missing, or not in the text read* (`kind="reread"`): the agent gets the field and the reason
+     and searches again, re-extracting only that field. If it gives the same answer, the field is
+     *confirmed* and goes to review.
+   - *In the text, but breaks a rule* (`kind="rule"`: check digit, age, future date): a misread
+     digit, or a document that is itself wrong. Re-asking the agent cannot tell these apart, and
+     made it loop, so code re-reads that page once at 300 dpi (`sharpen`). Same value: confirmed,
+     to review. Different value: back to the agent, with the sharper text to search.
+
+   The agent gets at most `MAX_HANDOFFS = 3` round trips.
 4. **Writer.** Code opens a connection, inserts one parameterized row, and closes. Fields that
    passed are saved cleaned (NPI as digits, date of birth as `YYYY-MM-DD`); failed ones keep what
    was read so a reviewer can see it.
 
 ## Key decisions
 
+- **Retries go to whoever can fix the failure.** An early version sent every failure back to the
+  agent. On the sample, whose NPI and date of birth are wrong as printed, it re-read pages 11
+  times looking for a value that would pass, and took 4–6 minutes. Now a value that is in the
+  text but breaks a rule gets one sharper read by code: 1 min 19 s, same result.
 - **The agent reads; code decides.** The model chooses how to read a messy document, which is
   where judgement helps. Whether a value is acceptable is decided by deterministic checks that
   are tested, so a wrong value is caught the same way every time.
@@ -111,8 +121,8 @@ The upload runs a LangGraph graph with one state schema (`OrderState`, in `app/s
 
 ## How outputs are verified
 
-- `tests/` has 84 offline tests: each check on good and bad values, the routing and the
-  confirmed-on-re-read rule, the full loop with a scripted agent, storage (including that one
+- `tests/` has 88 offline tests: each check on good and bad values, the routing, the sharper
+  re-read and the confirmed-on-re-read rule, the full loop with a scripted agent, storage (including that one
   user cannot read, change or delete another's order), auth, and the API end to end.
 - The checks were tested against deliberate bugs: breaking the NPI check digit makes two tests
   fail.

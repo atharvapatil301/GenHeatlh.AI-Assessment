@@ -78,8 +78,7 @@ def check_npi(value: str) -> str | None:
     if len(npi) != 10:
         return f"The NPI has {len(npi)} digits; an NPI has exactly 10. Re-read it."
     if not npi_checksum_ok(npi):
-        return ("The NPI fails its check digit, so at least one digit is misread. "
-                "Re-read it, for example with ocr_page at a higher dpi.")
+        return "The NPI fails its check digit: a digit was misread, or the NPI on the order is wrong."
     return None
 
 
@@ -89,9 +88,9 @@ def check_dob(value: str, today: date) -> str | None:
         return ("The date of birth is not a full date with a four-digit year. "
                 "Re-read it exactly as written.")
     if dob > today:
-        return "The date of birth is in the future, so it is misread or is another date."
+        return "The date of birth is in the future: it was misread, or it is another date."
     if today.year - dob.year > MAX_AGE_YEARS:
-        return f"The date of birth gives an age over {MAX_AGE_YEARS}. Re-read it."
+        return f"The date of birth gives an age over {MAX_AGE_YEARS}: misread, or wrong on the order."
     return None
 
 
@@ -130,6 +129,11 @@ def in_source(field: str, value: str, page_text: dict[int, str]) -> str | None:
     return None
 
 
+def pages_with(field: str, value: str, page_text: dict[int, str]) -> list[int]:
+    """The pages whose text contains the value."""
+    return [p for p, text in sorted(page_text.items()) if in_source(field, value, {p: text}) is None]
+
+
 # ---- verify all five -----------------------------------------------------------------
 
 def verify(fields: ExtractedFields | OrderFields, page_text: dict[int, str] | None,
@@ -157,10 +161,15 @@ def verify(fields: ExtractedFields | OrderFields, page_text: dict[int, str] | No
             reason = check_dob(value, today)
         else:
             reason = check_name(value, field)
-        if reason is None and page_text is not None:
-            reason = in_source(field, value, page_text)
+        kind = "reread"
+        if page_text is not None:
+            if reason is None:
+                reason = in_source(field, value, page_text)
+            elif in_source(field, value, page_text) is None:
+                # Read exactly so, yet breaks a rule: a misread digit, or the document is wrong.
+                kind = "rule"
         if reason:
-            failures.append(FieldFailure(field=field, reason=reason))
+            failures.append(FieldFailure(field=field, reason=reason, kind=kind))
             clean[field] = value
         elif field == "provider_npi":
             clean[field] = npi_digits(value)

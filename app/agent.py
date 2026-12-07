@@ -21,8 +21,8 @@ from langgraph.graph import END, START, StateGraph
 from app import config
 from app.prompts import FIRST_MESSAGE, RETRY_MESSAGE, SYSTEM_PROMPT
 from app.schemas import ExtractedFields, OrderFields, OrderState
-from app.tools import describe_pages, make_page_tools
-from app.validate import LABELS, verify
+from app.tools import describe_pages, has_text_layer, make_page_tools, ocr_image, record
+from app.validate import LABELS, in_source, pages_with, verify
 
 log = logging.getLogger(__name__)
 
@@ -106,12 +106,46 @@ def verify_fields(state: OrderState) -> dict:
 
 
 def open_failures(state: OrderState) -> list:
-    """Failures a re-read might still fix: not yet confirmed by the agent."""
+    """Failures a re-read might still fix: not yet confirmed."""
     return [f for f in state.failures if f.field not in state.confirmed]
 
 
-def after_verifier(state: OrderState) -> Literal["extract", "write"]:
-    """Back to the extractor while a re-read might fix something and handoffs remain."""
+def to_sharpen(state: OrderState) -> list:
+    return [f for f in open_failures(state) if f.kind == "rule" and f.field not in state.sharpened]
+
+
+def sharpen(state: OrderState, ocr_model) -> dict:
+    """Code, not the agent: re-read the page a rule-breaking value is on at higher resolution.
+
+    If the sharper read shows the same value, the document says it: confirmed, for review.
+    If not, it was likely misread, and it goes back to the agent with the sharper text to search.
+    """
+    page_text, confirmed, sharp = dict(state.page_text), set(state.confirmed), {}
+    values = state.fields.model_dump()
+    with pymupdf.open(state.pdf_path) as doc:
+        for failure in to_sharpen(state):
+            value = values[failure.field]
+            for page in pages_with(failure.field, value, state.page_text):
+                if has_text_layer(doc[page - 1].get_text()):
+                    confirmed.add(failure.field)  # embedded text is exact: nothing to misread
+                    break
+                if page not in sharp:
+                    png = doc[page - 1].get_pixmap(dpi=config.SHARP_DPI).tobytes("png")
+                    sharp[page] = ocr_image(ocr_model, png)
+                    record(page_text, page, sharp[page])
+                if in_source(failure.field, value, {page: sharp[page]}) is None:
+                    confirmed.add(failure.field)
+                    break
+    log.info("sharpen: pages re-read=%s confirmed=%s", sorted(sharp), sorted(confirmed))
+    return {"page_text": page_text, "confirmed": sorted(confirmed),
+            "sharpened": sorted(set(state.sharpened) | {f.field for f in to_sharpen(state)})}
+
+
+def after_verifier(state: OrderState) -> Literal["sharpen", "extract", "write"]:
+    """Rule failures get a sharper read by code first; what is still open goes back to the
+    agent while handoffs remain; everything else is written."""
+    if to_sharpen(state):
+        return "sharpen"
     if open_failures(state) and state.handoffs < config.MAX_HANDOFFS:
         return "extract"
     return "write"
@@ -121,7 +155,7 @@ def write(state: OrderState, save: SaveOrder) -> dict:
     """Save the order: verified if every check passed, otherwise needs_review with the reasons."""
     status = "needs_review" if state.failures else "verified"
     reasons = [f"{LABELS[f.field]}: {f.reason}"
-               + (" Read the same way twice, so the document likely says this." if
+               + (" Confirmed by a second read, so the document likely says this." if
                   f.field in state.confirmed else "") for f in state.failures]
     order_id = save(state.user_id, OrderFields(**state.fields.model_dump()), status, reasons)
     log.info("order %s saved: status=%s handoffs=%d failed=%s", order_id, status,
@@ -135,10 +169,12 @@ def build_graph(model, ocr_model, save: SaveOrder):
     graph = StateGraph(OrderState)
     graph.add_node("extract", partial(extract, model=model, ocr_model=ocr_model))
     graph.add_node("verify", verify_fields)
+    graph.add_node("sharpen", partial(sharpen, ocr_model=ocr_model))
     graph.add_node("write", partial(write, save=save))
     graph.add_edge(START, "extract")
     graph.add_edge("extract", "verify")
-    graph.add_conditional_edges("verify", after_verifier, ["extract", "write"])
+    graph.add_conditional_edges("verify", after_verifier, ["sharpen", "extract", "write"])
+    graph.add_edge("sharpen", "verify")
     graph.add_edge("write", END)
     return graph.compile()
 

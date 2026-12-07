@@ -30,9 +30,13 @@ class ExtractedFields(BaseModel):
 
 
 class FieldFailure(BaseModel):
-    """One field that failed a check, sent back to the extractor with the reason."""
+    """One field that failed a check, and who can fix it."""
     field: FieldName = Field(description="Which field failed")
-    reason: str = Field(description="What went wrong, in plain English, for the agent to act on")
+    reason: str = Field(description="What went wrong, in plain English")
+    kind: Literal["reread", "rule"] = Field(
+        "reread", description="reread: missing, or not in the text read, so the agent searches "
+                              "again. rule: the value is in the text but breaks a rule (check "
+                              "digit, age), so code re-reads its page more sharply instead")
 
 
 class OrderState(BaseModel):
@@ -47,6 +51,9 @@ class OrderState(BaseModel):
     failures: list[FieldFailure] = Field(
         default_factory=list, description="Fields that failed the last verification")
     handoffs: int = Field(0, description="Verifier -> extractor round trips used so far")
+    sharpened: list[FieldName] = Field(
+        default_factory=list, description="Rule failures whose pages code already re-read at "
+                                          "higher resolution")
     confirmed: list[FieldName] = Field(
         default_factory=list, description="Failed fields the agent re-read and gave the same "
                                           "answer for: the document says that, so stop retrying")

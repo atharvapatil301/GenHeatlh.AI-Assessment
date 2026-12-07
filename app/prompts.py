@@ -47,10 +47,9 @@ The document has {count} pages:
 Pages already read: {read}. Text you read before is still available to read_page, ocr_page and
 find_text.
 
-A checker rejected these values. Find each one again on the page it is on: use find_text to
-locate it, then call ocr_page once on that page with dpi=300. Do not re-read other pages.
+A checker rejected these values. Find each one again: use find_text first, then read only the
+pages it points to. Pages that were re-read at higher resolution are already in that text.
 {failures}
 
-If you re-read carefully and the document really shows the same value, return it unchanged: a
-person will review it. Return null only if the value is not in the document at all.
+If the document really shows the same value, return it unchanged: a person will review it. Return null only if the value is not in the document at all.
 Return all five fields. The fields not listed above are already accepted and will be kept."""
