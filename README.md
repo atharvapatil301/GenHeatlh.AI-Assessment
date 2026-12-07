@@ -38,6 +38,16 @@ An upload of a 4-page scanned fax takes 1–2 minutes (OCR is about 10 s a page)
 took 1 min 19 s in testing, including the sharper re-read of the page whose NPI and date of birth
 fail their checks as printed.
 
+**Checking the database.** Orders are saved in `orders.db` in the project folder, created on
+first start (set `DB_PATH` in `.env` to put it elsewhere). The API is the normal way to read them:
+`GET /orders` shows only the logged-in user's orders. To see every row, use the `sqlite3` tool that
+ships with macOS and most Linux systems:
+
+```bash
+sqlite3 -header -column orders.db \
+  "SELECT id, user_id, status, patient_first_name, patient_last_name, provider_npi FROM orders;"
+```
+
 **Fully local, no key:** run `ollama pull qwen3.5:latest` and set `BACKEND=local` in `.env`. The
 agent then runs on Ollama too and nothing leaves the machine, but the same upload takes several
 minutes on a
