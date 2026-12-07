@@ -20,6 +20,8 @@ from app import config
 OCR_PROMPT = "Free OCR."
 # deepseek-ocr sometimes leaks chat-template tokens like <|im_end|> into its output.
 SPECIAL_TOKEN = re.compile(r"<\|[^|>]*\|>")
+# An empty table row, e.g. "|   |   |" or "|---|---|", which OCR can repeat a hundred times.
+EMPTY_ROW = re.compile(r"^[\s|:-]*$")
 
 
 def has_text_layer(text: str) -> bool:
@@ -44,7 +46,20 @@ def ocr_image(ocr_model, png: bytes) -> str:
         {"type": "text", "text": OCR_PROMPT},
         {"type": "image", "base64": image, "mime_type": "image/png"},
     ])
-    return SPECIAL_TOKEN.sub("", ocr_model.invoke([message]).content).strip()
+    # .text, not .content: Gemini replies with a list of content blocks, Ollama with a string.
+    return clean_ocr(ocr_model.invoke([message]).text)
+
+
+def clean_ocr(text: str) -> str:
+    """Drop leaked template tokens, empty table rows and immediately repeated lines."""
+    lines = []
+    for line in SPECIAL_TOKEN.sub("", text).splitlines():
+        if EMPTY_ROW.match(line) and "|" in line:
+            continue
+        if lines and line.strip() and line.strip() == lines[-1].strip():
+            continue
+        lines.append(line)
+    return "\n".join(lines).strip()
 
 
 def make_page_tools(doc: pymupdf.Document, ocr_model, page_text: dict[int, str]) -> list:
@@ -76,6 +91,10 @@ def make_page_tools(doc: pymupdf.Document, ocr_model, page_text: dict[int, str])
         if error := bad_page(page):
             return error
         dpi = max(72, min(int(dpi), config.MAX_OCR_DPI))
+        if dpi <= config.OCR_DPI and page in page_text:
+            # Already read on an earlier pass; OCR takes ~15 s a page, so reuse it.
+            return (f"(Read earlier; call ocr_page({page}, dpi=300) for a fresh, sharper read.)\n"
+                    + page_text[page])
         png = doc[page - 1].get_pixmap(dpi=dpi).tobytes("png")
         text = ocr_image(ocr_model, png)
         if not text.strip():

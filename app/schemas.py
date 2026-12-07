@@ -47,6 +47,9 @@ class OrderState(BaseModel):
     failures: list[FieldFailure] = Field(
         default_factory=list, description="Fields that failed the last verification")
     handoffs: int = Field(0, description="Verifier -> extractor round trips used so far")
+    confirmed: list[FieldName] = Field(
+        default_factory=list, description="Failed fields the agent re-read and gave the same "
+                                          "answer for: the document says that, so stop retrying")
     status: Status | None = Field(None, description="Set by the verifier when the loop ends")
     review_reasons: list[str] = Field(
         default_factory=list, description="Why a person must review the order; empty if verified")

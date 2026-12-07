@@ -1,6 +1,7 @@
 """Shared test helpers: synthetic PDFs built in memory and a fake OCR model. No model calls."""
 import pymupdf
 import pytest
+from langchain_core.messages import AIMessage
 
 TEXT_PAGE = (
     "DME ORDER\nPatient: Jane Q. Doe\nDOB: 03/14/1962\n"
@@ -16,7 +17,7 @@ class FakeOCR:
 
     def invoke(self, messages):
         self.calls.append(messages)
-        return type("Reply", (), {"content": self.text})()
+        return AIMessage(content=self.text)
 
 
 @pytest.fixture

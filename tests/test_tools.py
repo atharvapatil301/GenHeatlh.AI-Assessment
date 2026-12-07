@@ -66,3 +66,18 @@ def test_describe_pages_marks_scans(two_page_pdf):
 def test_ocr_strips_leaked_template_tokens(two_page_pdf):
     tools, page_text = tools_for(two_page_pdf, FakeOCR(text="<|im_end|>\n\nNPI: 1234567893"))
     assert tools["ocr_page"].invoke({"page": 2}) == "NPI: 1234567893"
+
+
+def test_ocr_drops_empty_table_rows_and_repeated_lines():
+    from app.tools import clean_ocr
+    raw = "| Temp | Ht |\n|---|---|\n|   |   |\n|   |   |\nDOB: 12/05/1900\nDOB: 12/05/1900\n\nEnd"
+    assert clean_ocr(raw) == "| Temp | Ht |\nDOB: 12/05/1900\n\nEnd"
+
+
+def test_a_page_read_on_an_earlier_pass_is_not_ocrd_again_unless_sharper(two_page_pdf):
+    ocr = FakeOCR()
+    page_text = {2: "Patient: John Roe"}
+    tools = {t.name: t for t in make_page_tools(two_page_pdf, ocr, page_text)}
+    assert "John Roe" in tools["ocr_page"].invoke({"page": 2}) and ocr.calls == []
+    tools["ocr_page"].invoke({"page": 2, "dpi": 300})
+    assert len(ocr.calls) == 1
