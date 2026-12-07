@@ -17,3 +17,6 @@ Built with Claude Code (exported sessions in `sessions/`).
   range, name shape, "appears in the text that was read") and 47 tests in
   `tests/test_validate.py`. To confirm the tests catch a real bug, the NPI checksum was broken on
   purpose: two tests failed, then it was restored.
+- **Storage and login.** Claude drafted `app/db.py` (SQLite; every order query filters on the
+  owner's id) and `app/auth.py` (scrypt password hashes, random bearer tokens stored only as
+  SHA-256 hashes), with tests that one user cannot read, change or delete another's order.

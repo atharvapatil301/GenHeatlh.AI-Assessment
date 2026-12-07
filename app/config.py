@@ -30,6 +30,10 @@ MIN_TEXT_CHARS = 50
 # 200 dpi reads typical fax text; the agent can ask for more on a faint page.
 OCR_DPI = 200
 MAX_OCR_DPI = 400
+# Steps for one extractor-agent run (each tool call is two). Enough to read a ~15-page fax.
+AGENT_STEP_LIMIT = 40
+# A login lasts a working day; then the user logs in again.
+TOKEN_HOURS = 12
 # Large enough for a long multi-page fax, small enough to refuse an accidental huge upload.
 MAX_UPLOAD_MB = 20
 
