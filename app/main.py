@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 import httpx
 import pymupdf
 from fastapi import Depends, FastAPI, HTTPException, Query, UploadFile, status
+from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 
 from app import agent, auth, config, db
@@ -171,6 +172,12 @@ def upload_order(file: UploadFile, user: User) -> Order:
                                 "The extraction model is not reachable. Is Ollama running?")
     with db.session() as conn:
         return found(db.get_order(conn, user, order_id))
+
+
+@app.get("/", include_in_schema=False)
+def root() -> RedirectResponse:
+    """People open the bare address first; send them to the interactive docs."""
+    return RedirectResponse("/docs")
 
 
 @app.get("/health", tags=["health"])

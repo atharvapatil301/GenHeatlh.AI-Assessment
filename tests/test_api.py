@@ -88,3 +88,8 @@ def test_upload_refuses_files_that_are_not_pdfs(client):
     assert not_pdf.status_code == 415
     broken = client.post("/orders/upload", headers=alice, files={"file": ("x.pdf", b"%PDF-1.7 junk")})
     assert broken.status_code == 400
+
+
+def test_the_bare_address_goes_to_the_docs(client):
+    reply = client.get("/", follow_redirects=False)
+    assert reply.status_code == 307 and reply.headers["location"] == "/docs"

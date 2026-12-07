@@ -103,7 +103,7 @@ The upload runs a LangGraph graph with one state schema (`OrderState`, in `app/s
 
 ## How outputs are verified
 
-- `tests/` has 81 offline tests: each check on good and bad values, the routing and the
+- `tests/` has 82 offline tests: each check on good and bad values, the routing and the
   confirmed-on-re-read rule, the full loop with a scripted agent, storage (including that one
   user cannot read, change or delete another's order), auth, and the API end to end.
 - The checks were tested against deliberate bugs: breaking the NPI check digit makes two tests
