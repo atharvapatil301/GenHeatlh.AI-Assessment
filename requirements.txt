@@ -1,0 +1,12 @@
+langchain
+langchain-core
+langgraph
+langchain-ollama
+langchain-google-genai
+pydantic>=2.12
+python-dotenv
+fastapi
+uvicorn
+python-multipart
+pymupdf
+pytest
