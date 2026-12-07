@@ -1,7 +1,7 @@
 """Settings every other module reads, and the only place that creates a model.
 
-BACKEND=local (default) runs on Ollama; BACKEND=ship runs on Gemini. Nothing outside this
-file names a provider.
+BACKEND=ship (default) runs on Gemini and needs GOOGLE_API_KEY; BACKEND=local runs on Ollama
+with no key. Nothing outside this file names a provider.
 """
 import os
 
@@ -12,8 +12,8 @@ load_dotenv()
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-# "local" while building and testing (Ollama, free, no quota); "ship" for Gemini.
-BACKEND = os.getenv("BACKEND", "local")
+# "ship": Gemini, ~1 minute for a 4-page fax. "local": Ollama, free and offline, several minutes.
+BACKEND = os.getenv("BACKEND", "ship")
 
 OLLAMA_CHAT_MODEL = os.getenv("OLLAMA_CHAT_MODEL", "qwen3.5:latest")
 OLLAMA_OCR_MODEL = os.getenv("OLLAMA_OCR_MODEL", "deepseek-ocr:3b")
@@ -60,4 +60,4 @@ def ocr():
 
 def _require(name):
     if not os.getenv(name):
-        raise RuntimeError(f"{name} is not set. Add it to .env or set BACKEND=local.")
+        raise RuntimeError(f"{name} is not set. Add it to .env, or set BACKEND=local to use Ollama.")
