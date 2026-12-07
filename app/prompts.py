@@ -1,4 +1,13 @@
-"""Prompts for the extractor agent, as module constants."""
+"""Prompts for the OCR model and the extractor agent, as module constants."""
+
+# Exact transcription matters more than layout: a "corrected" digit in an NPI is a denied claim,
+# so the model is told to copy, never fix, and to mark what it cannot read instead of guessing.
+OCR_PROMPT = (
+    "Transcribe all text on this page exactly as it appears. Copy names, numbers, dates and "
+    "identifiers character for character; do not correct, reformat, summarize or add anything. "
+    "Keep each label on the same line as its value. If a word or digit cannot be read, write "
+    "[illegible] in its place instead of guessing."
+)
 
 SYSTEM_PROMPT = """\
 You read durable medical equipment (DME) orders that doctors' offices send as PDFs, often as
@@ -16,7 +25,8 @@ How to read the document:
 - Values can be on any page. Read every page until you have found all five, or are sure one is
   not in the document.
 - find_text searches what has been read, which helps with labels like "NPI" or "DOB".
-- If OCR text looks garbled near a value, call ocr_page again on that page with dpi=300.
+- If OCR text looks garbled or shows [illegible] near a value, call ocr_page again on that page
+  with dpi=300.
 
 Rules:
 - Copy each value exactly as written. Do not reformat dates or correct spellings.
@@ -37,7 +47,8 @@ The document has {count} pages:
 Pages already read: {read}. Text you read before is still available to read_page, ocr_page and
 find_text.
 
-A checker rejected these values. Find each one again, reading the right page carefully:
+A checker rejected these values. Find each one again on the page it is on: use find_text to
+locate it, then call ocr_page once on that page with dpi=300. Do not re-read other pages.
 {failures}
 
 If you re-read carefully and the document really shows the same value, return it unchanged: a

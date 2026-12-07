@@ -9,10 +9,11 @@ their own orders.
 
 ## Run it
 
-Needs Python 3.11+ and a Gemini API key (free at <https://aistudio.google.com/apikey>).
+Needs Python 3.11+, [Ollama](https://ollama.com) running (for OCR), and a Gemini API key (free at
+<https://aistudio.google.com/apikey>) for the extractor agent.
 
 ```bash
-python -m venv .venv && .venv/bin/pip install -r requirements.txt
+python -m venv .venv && .venv/bin/pip install -r requirements.txt && ollama pull deepseek-ocr:3b
 cp .env.example .env        # then put your key after GOOGLE_API_KEY=
 .venv/bin/uvicorn app.main:app
 ```
@@ -33,11 +34,13 @@ curl -s -X POST localhost:8000/orders/upload -H "Authorization: Bearer $TOKEN" \
 curl -s localhost:8000/orders -H "Authorization: Bearer $TOKEN"
 ```
 
-An upload of the 4-page sample fax takes about a minute on Gemini.
+An upload of a 4-page scanned fax takes 1–2 minutes when every field passes (OCR is about 10 s a
+page). When a field is sent back to the agent it takes longer: the sample fax, whose NPI and
+date of birth fail their checks as printed, took 4–6 minutes in testing.
 
-**Fully local, no key:** install [Ollama](https://ollama.com), run
-`ollama pull qwen3.5:latest && ollama pull deepseek-ocr:3b`, and set `BACKEND=local` in `.env`.
-Patient data then never leaves the machine, but the same upload takes several minutes on a
+**Fully local, no key:** run `ollama pull qwen3.5:latest` and set `BACKEND=local` in `.env`. The
+agent then runs on Ollama too and nothing leaves the machine, but the same upload takes several
+minutes on a
 laptop.
 
 Tests (offline, no model calls): `.venv/bin/python -m pytest tests`
@@ -66,9 +69,9 @@ as an id that does not exist.
 
 The upload runs a LangGraph graph with one state schema (`OrderState`, in `app/schemas.py`):
 
-1. **Extractor agent** (`app/agent.py`, `app/tools.py`). A Gemini agent (`qwen3.5` locally) with three page
+1. **Extractor agent** (`app/agent.py`, `app/tools.py`). A Gemini agent (`qwen3.5` with `BACKEND=local`) with three page
    tools: `read_page` (the PDF's embedded text, via PyMuPDF), `ocr_page(n, dpi)` (renders the page
-   and reads it with a vision model: Gemini, or `deepseek-ocr:3b` locally), and `find_text`. It decides which pages to read and
+   and reads it with `deepseek-ocr:3b` on Ollama, on both backends), and `find_text`. It decides which pages to read and
    whether to re-read a faint page at a higher resolution, then returns the five fields as
    structured output. Every page it reads is kept in `page_text`.
 2. **Verifier** (`app/validate.py`). Plain code, no model. Per field: present; NPI has 10 digits
@@ -78,7 +81,7 @@ The upload runs a LangGraph graph with one state schema (`OrderState`, in `app/s
 3. **Route** (`after_verifier`). If a field failed, the agent gets the field and the reason and
    re-extracts only that field. If the re-read gives the same value, it is *confirmed*: the
    document says that, so it goes to review instead of being retried. The loop stops after
-   `MAX_HANDOFFS = 5` round trips.
+   `MAX_HANDOFFS = 3` round trips.
 4. **Writer.** Code opens a connection, inserts one parameterized row, and closes. Fields that
    passed are saved cleaned (NPI as digits, date of birth as `YYYY-MM-DD`); failed ones keep what
    was read so a reviewer can see it.
@@ -93,17 +96,22 @@ The upload runs a LangGraph graph with one state schema (`OrderState`, in `app/s
   review of every order is a one-line change in `write` in `app/agent.py`.
 - **OCR only where needed.** Pages with embedded text are read exactly and instantly; scanned
   pages go to the OCR model. Readings are cached across retries, since OCR takes ~15 s a page.
-- **Gemini by default, local as an option.** Gemini is about five times faster on the sample.
-  `BACKEND=local` runs the same graph on Ollama so patient data never leaves the machine, which a
-  real deployment would need unless the hosted model is covered by a BAA. `app/config.py` is
-  the only file that names a provider.
+- **OCR stays local; the agent's model is a switch.** Page images, the rawest patient data, are
+  always read by `deepseek-ocr` on the machine. The agent sees only the text, and runs on Gemini
+  by default because it is several times faster than `qwen3.5` on a laptop; `BACKEND=local`
+  keeps everything offline. A real deployment would send text to a hosted model only under a
+  BAA. `app/config.py` is the only file that names a provider.
+- **A production OCR prompt.** The OCR model is told to copy every name, number and date
+  character for character, never correct or reformat, and write `[illegible]` rather than guess.
+  It was compared with `deepseek-ocr`'s short default prompt on the sample: both read every
+  value correctly, and this one also keeps each label beside its value.
 - **SQLite and standard-library auth.** No database server or credentials for the reviewer to
   set up. Passwords are scrypt hashes; tokens are random and stored only as SHA-256 hashes. All
   SQL lives in `app/db.py`, so moving to Postgres touches one module.
 
 ## How outputs are verified
 
-- `tests/` has 82 offline tests: each check on good and bad values, the routing and the
+- `tests/` has 84 offline tests: each check on good and bad values, the routing and the
   confirmed-on-re-read rule, the full loop with a scripted agent, storage (including that one
   user cannot read, change or delete another's order), auth, and the API end to end.
 - The checks were tested against deliberate bugs: breaking the NPI check digit makes two tests

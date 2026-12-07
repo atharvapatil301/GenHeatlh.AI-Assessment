@@ -1,7 +1,8 @@
 """Settings every other module reads, and the only place that creates a model.
 
-BACKEND=ship (default) runs on Gemini and needs GOOGLE_API_KEY; BACKEND=local runs on Ollama
-with no key. Nothing outside this file names a provider.
+BACKEND picks the extractor agent's model: ship (default) is Gemini and needs GOOGLE_API_KEY;
+local is qwen3.5 on Ollama. OCR always runs on deepseek-ocr in Ollama, so page images never leave
+the machine. Nothing outside this file names a provider.
 """
 import os
 
@@ -12,7 +13,7 @@ load_dotenv()
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-# "ship": Gemini, ~1 minute for a 4-page fax. "local": Ollama, free and offline, several minutes.
+# "ship": the agent on Gemini, faster. "local": the agent on Ollama too, free and fully offline.
 BACKEND = os.getenv("BACKEND", "ship")
 
 OLLAMA_CHAT_MODEL = os.getenv("OLLAMA_CHAT_MODEL", "qwen3.5:latest")
@@ -24,7 +25,7 @@ DB_PATH = os.getenv("DB_PATH", os.path.join(ROOT, "orders.db"))
 # ---- extraction rules ---------------------------------------------------------
 
 # One handoff is one verifier -> extractor round trip. After this many, a person reviews it.
-MAX_HANDOFFS = 5
+MAX_HANDOFFS = 3
 # A page whose text layer has fewer characters than this is treated as a scan and needs OCR.
 MIN_TEXT_CHARS = 50
 # 200 dpi reads typical fax text; the agent can ask for more on a faint page.
@@ -49,11 +50,7 @@ def chat():
 
 
 def ocr():
-    """The vision model that turns one page image into text."""
-    if BACKEND == "ship":
-        from langchain_google_genai import ChatGoogleGenerativeAI
-        _require("GOOGLE_API_KEY")
-        return ChatGoogleGenerativeAI(model=GEMINI_MODEL, max_retries=4)
+    """The vision model that turns one page image into text. Local on both backends."""
     from langchain_ollama import ChatOllama
     return ChatOllama(model=OLLAMA_OCR_MODEL, temperature=0)
 

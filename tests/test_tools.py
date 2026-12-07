@@ -81,3 +81,16 @@ def test_a_page_read_on_an_earlier_pass_is_not_ocrd_again_unless_sharper(two_pag
     assert "John Roe" in tools["ocr_page"].invoke({"page": 2}) and ocr.calls == []
     tools["ocr_page"].invoke({"page": 2, "dpi": 300})
     assert len(ocr.calls) == 1
+
+
+def test_ocr_narrows_column_gaps_but_keeps_columns_apart():
+    from app.tools import clean_ocr
+    assert clean_ocr("Name: Jane Doe                    DOB: 12/05/1900   ") == "Name: Jane Doe   DOB: 12/05/1900"
+
+
+def test_a_sharper_read_runs_once_per_page_and_dpi(two_page_pdf):
+    ocr = FakeOCR()
+    tools, _ = tools_for(two_page_pdf, ocr)
+    for _ in range(3):
+        tools["ocr_page"].invoke({"page": 2, "dpi": 300})
+    assert len(ocr.calls) == 1

@@ -16,12 +16,14 @@ from langchain.tools import tool
 from langchain_core.messages import HumanMessage
 
 from app import config
+from app.prompts import OCR_PROMPT
 
-OCR_PROMPT = "Free OCR."
 # deepseek-ocr sometimes leaks chat-template tokens like <|im_end|> into its output.
 SPECIAL_TOKEN = re.compile(r"<\|[^|>]*\|>")
 # An empty table row, e.g. "|   |   |" or "|---|---|", which OCR can repeat a hundred times.
 EMPTY_ROW = re.compile(r"^[\s|:-]*$")
+# The model keeps the page's columns with long runs of spaces; a few are enough to separate them.
+WIDE_GAP = re.compile(r" {4,}")
 
 
 def has_text_layer(text: str) -> bool:
@@ -56,6 +58,7 @@ def clean_ocr(text: str) -> str:
     for line in SPECIAL_TOKEN.sub("", text).splitlines():
         if EMPTY_ROW.match(line) and "|" in line:
             continue
+        line = WIDE_GAP.sub("   ", line.rstrip())
         if lines and line.strip() and line.strip() == lines[-1].strip():
             continue
         lines.append(line)
@@ -65,6 +68,7 @@ def clean_ocr(text: str) -> str:
 def make_page_tools(doc: pymupdf.Document, ocr_model, page_text: dict[int, str]) -> list:
     """Build the tools for one document. Pages are numbered from 1, as a person reads them."""
     count = doc.page_count
+    sharp_reads: dict[tuple[int, int], str] = {}
 
     def bad_page(page: int) -> str | None:
         if not 1 <= page <= count:
@@ -95,8 +99,10 @@ def make_page_tools(doc: pymupdf.Document, ocr_model, page_text: dict[int, str])
             # Already read on an earlier pass; OCR takes ~15 s a page, so reuse it.
             return (f"(Read earlier; call ocr_page({page}, dpi=300) for a fresh, sharper read.)\n"
                     + page_text[page])
+        if (page, dpi) in sharp_reads:
+            return "(Already read at this dpi in this run.)\n" + sharp_reads[(page, dpi)]
         png = doc[page - 1].get_pixmap(dpi=dpi).tobytes("png")
-        text = ocr_image(ocr_model, png)
+        text = sharp_reads[(page, dpi)] = ocr_image(ocr_model, png)
         if not text.strip():
             return f"OCR found no text on page {page} at {dpi} dpi."
         record(page_text, page, text)
