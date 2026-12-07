@@ -13,3 +13,7 @@ Built with Claude Code (exported sessions in `sessions/`).
   `tests/test_tools.py` with in-memory PDFs and a fake OCR model. A live run of `deepseek-ocr:3b` on
   a synthetic scanned order read every value correctly but leaked an `<|im_end|>` token, so
   `ocr_image` now strips template tokens (with a test).
+- **Checks.** Claude drafted `app/validate.py` (NPI length and check digit, date of birth format and
+  range, name shape, "appears in the text that was read") and 47 tests in
+  `tests/test_validate.py`. To confirm the tests catch a real bug, the NPI checksum was broken on
+  purpose: two tests failed, then it was restored.
